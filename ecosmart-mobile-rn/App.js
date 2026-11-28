@@ -33,6 +33,8 @@ import AlertasScreen from './src/screens/admin/AlertasScreen';
 import ReportesScreen from './src/screens/admin/ReportesScreen';
 import OrdenesScreen from './src/screens/admin/OrdenesScreen';
 import IndicadoresScreen from './src/screens/admin/IndicadoresScreen';
+import NuevaClaveScreen from './src/screens/NuevaClaveScreen';
+import { enlaceClaveActual, limpiarEnlaceClave } from './src/utils/enlaceClave';
 
 // Pestañas del administrador (Innova Recicla).
 // El avatar del encabezado abre Mi perfil → Configuración (ahí está cerrar sesión, con confirmación).
@@ -53,12 +55,14 @@ const ADMIN_PANTALLAS = {
 
 const inicioDe = (p) => (p?.es_admin ? 'contenedores' : 'mapa'); // el admin empieza en la lista; el ciudadano en su mapa
 
+const ENLACE_CLAVE = enlaceClaveActual(); // se lee una sola vez, al abrir la página desde el correo
+
 export default function App() {
   const sistema = useColorScheme(); // 'dark' o 'light' según el teléfono o el navegador
   const [eleccion, setEleccion] = useState(null); // null = sigue al sistema; si toca el botón de tema, manda su elección
   const darkMode = eleccion ?? sistema !== 'light'; // si el sistema no informa nada, arranca en oscuro
   const setDarkMode = (cambio) => setEleccion(cambio(darkMode));
-  const [pantalla, setPantalla] = useState('login'); // login | registro | recuperar | mapa | estacion | escanear | desafios | ranking | perfil | (admin) contenedores, alertas…
+  const [pantalla, setPantalla] = useState(ENLACE_CLAVE ? 'nueva-clave' : 'login'); // login | registro | recuperar | nueva-clave | mapa | ...
   const [perfil, setPerfil] = useState(null);
   const [estacion, setEstacion] = useState(null);
   const [iniciando, setIniciando] = useState(true);
@@ -74,7 +78,7 @@ export default function App() {
       if (!primera) return;
       primera = false;
       baja?.();
-      if (usuario) {
+      if (usuario && !ENLACE_CLAVE) {
         try {
           const p = await obtenerPerfil();
           if (p) { setPerfil(p); setPantalla(inicioDe(p)); }
@@ -105,7 +109,9 @@ export default function App() {
   } else if (iniciando) {
     contenido = <ActivityIndicator style={{ flex: 1 }} color="#10b981" />;
   } else if (!perfil) {
-    contenido = pantalla === 'registro'
+    contenido = pantalla === 'nueva-clave' && ENLACE_CLAVE
+      ? <NuevaClaveScreen darkMode={darkMode} codigo={ENLACE_CLAVE.codigo} onListo={() => { limpiarEnlaceClave(); setPantalla('login'); }} />
+      : pantalla === 'registro'
       ? <RegisterScreen darkMode={darkMode} onRegistered={entrar} onBack={() => setPantalla('login')} />
       : pantalla === 'recuperar'
         ? <RecuperarClaveScreen darkMode={darkMode} onBack={() => setPantalla('login')} />

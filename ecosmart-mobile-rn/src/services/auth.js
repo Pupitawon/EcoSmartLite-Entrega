@@ -1,5 +1,6 @@
 import {
-  createUserWithEmailAndPassword, EmailAuthProvider, reauthenticateWithCredential, signInWithEmailAndPassword, signOut, updatePassword,
+  confirmPasswordReset, createUserWithEmailAndPassword, EmailAuthProvider, reauthenticateWithCredential, signInWithEmailAndPassword, signOut,
+  updatePassword, verifyPasswordResetCode,
 } from 'firebase/auth';
 import { auth } from '../firebase';
 import { llamar, llamarPublico } from './api';
@@ -14,6 +15,8 @@ const MENSAJES = {
   'auth/user-not-found': 'Correo o contraseña incorrectos.',
   'auth/wrong-password': 'Correo o contraseña incorrectos.',
   'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.',
+    'auth/expired-action-code': 'El enlace venció. Pide uno nuevo desde "Olvidé mi contraseña".',
+  'auth/invalid-action-code': 'El enlace no es válido o ya se usó. Pide uno nuevo desde "Olvidé mi contraseña".',
   'auth/network-request-failed': 'Sin conexión. Revisa tu internet.',
 };
 export const mensajeError = (e) => MENSAJES[e?.code] || e?.message || 'Ocurrió un error inesperado.';
@@ -128,3 +131,9 @@ export async function cambiarClave(claveActual, claveNueva) {
     throw new Error(mensajeError(e));
   }
 }
+
+/** Revisa el código del enlace del correo y devuelve el correo de la cuenta. Falla si venció o ya se usó. */
+export const verificarCodigoClave = (codigo) => verifyPasswordResetCode(auth, codigo);
+
+/** Cambia la contraseña con el código del enlace. El código se gasta: no sirve una segunda vez. */
+export const cambiarClaveConCodigo = (codigo, clave) => confirmPasswordReset(auth, codigo, clave);

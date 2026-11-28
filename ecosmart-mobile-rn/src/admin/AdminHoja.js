@@ -1,4 +1,4 @@
-import { Children, useEffect, useState } from 'react';
+import { Children, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ArrowLeft, ClipboardPlus, ExternalLink, LocateFixed, MapPin, Move, Search, X } from 'lucide-react-native';
 import MapaView from '../components/MapaView';
@@ -184,6 +184,8 @@ function MoverContenedor({ c }) {
   const [txt, setTxt] = useState({ lat: String(inicial.lat), lng: String(inicial.lng) });
   const [pedido, setPedido] = useState(0); // > 0 mientras se pide la ubicación; cada pedido es una búsqueda nueva
   const [direccion, setDireccion] = useState(c.direccion || '');
+  const direccionManual = useRef(false); // true si el admin escribió la dirección a mano: no se pisa sola
+  const puntoPrevio = useRef(inicial); // para saber si el punto realmente se movió
   const [sugiriendo, setSugiriendo] = useState(false);
   const [buscando, setBuscando] = useState(false);
   const [resultados, setResultados] = useState(null); // varios resultados para elegir; null = nada que elegir
@@ -221,12 +223,35 @@ function MoverContenedor({ c }) {
     setSugiriendo(true);
     try {
       setDireccion(await sugerirDireccion(punto.lat, punto.lng));
+      direccionManual.current = false;
     } catch (err) {
       setError(err.message);
     } finally {
       setSugiriendo(false);
     }
   };
+
+  // Al mover el punto, la dirección se completa sola (con una pausa para no saturar a OpenStreetMap).
+  // Si el admin la escribió a mano, se respeta.
+  useEffect(() => {
+    const p = puntoPrevio.current;
+    if (p.lat === punto.lat && p.lng === punto.lng) return undefined;
+    puntoPrevio.current = punto;
+    if (direccionManual.current) return undefined;
+    let vigente = true;
+    const espera = setTimeout(async () => {
+      setSugiriendo(true);
+      try {
+        const texto = await sugerirDireccion(punto.lat, punto.lng);
+        if (vigente && !direccionManual.current) setDireccion(texto);
+      } catch {
+        /* si OpenStreetMap no responde, queda la dirección que había y puede usar "Sugerir dirección" */
+      } finally {
+        if (vigente) setSugiriendo(false);
+      }
+    }, 900);
+    return () => { vigente = false; clearTimeout(espera); };
+  }, [punto]);
 
   // Tocar el mapa: mueve el pin sin recentrar ni cambiar el zoom que eligió el admin.
   const fijar = (lat, lng) => {
@@ -285,7 +310,7 @@ function MoverContenedor({ c }) {
       <Text style={[e.rotulo, { color: t.textoSuave }]}>Dirección o referencia</Text>
       <TextInput
         value={direccion}
-        onChangeText={(v) => { setDireccion(v); setResultados(null); }}
+        onChangeText={(v) => { direccionManual.current = true; setDireccion(v); setResultados(null); }}
         onSubmitEditing={buscar}
         returnKeyType="search"
         placeholder="Calle y número, o una referencia cercana"

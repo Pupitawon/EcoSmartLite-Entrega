@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -54,7 +54,10 @@ const ADMIN_PANTALLAS = {
 const inicioDe = (p) => (p?.es_admin ? 'contenedores' : 'mapa'); // el admin empieza en la lista; el ciudadano en su mapa
 
 export default function App() {
-  const [darkMode, setDarkMode] = useState(true); // arranca en modo oscuro
+  const sistema = useColorScheme(); // 'dark' o 'light' según el teléfono o el navegador
+  const [eleccion, setEleccion] = useState(null); // null = sigue al sistema; si toca el botón de tema, manda su elección
+  const darkMode = eleccion ?? sistema !== 'light'; // si el sistema no informa nada, arranca en oscuro
+  const setDarkMode = (cambio) => setEleccion(cambio(darkMode));
   const [pantalla, setPantalla] = useState('login'); // login | registro | recuperar | mapa | estacion | escanear | desafios | ranking | perfil | (admin) contenedores, alertas…
   const [perfil, setPerfil] = useState(null);
   const [estacion, setEstacion] = useState(null);

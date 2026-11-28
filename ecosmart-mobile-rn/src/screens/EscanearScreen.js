@@ -4,6 +4,8 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Crypto from 'expo-crypto';
 import { AlertTriangle, CheckCircle2, Keyboard, Minus, Plus, QrCode, Recycle, X, XCircle } from 'lucide-react-native';
 import { obtenerResumen, registrarDeposito } from '../services/depositos';
+import { obtenerInsignias } from '../services/insignias';
+import { ligaDe } from '../utils/ligas';
 import { temaDe } from '../tema';
 
 const MIN = 1;
@@ -28,6 +30,18 @@ export default function EscanearScreen({ darkMode, saldo, onDeposito }) {
   const [codigoManual, setCodigoManual] = useState('');
   const [resultado, setResultado] = useState(null);
   const [resumen, setResumen] = useState(null); // { limite_diario, premiadas_hoy, restantes_hoy, ecopoints_por_botella }
+  const [liga, setLiga] = useState(null); // liga del usuario, se calcula al mostrar el resultado
+
+  // Al terminar un depósito se pide el total de depósitos para mostrar la liga y cuánto falta para la siguiente
+  useEffect(() => {
+    if (fase !== 'resultado' || !resultado?.ok) return undefined;
+    let vivo = true;
+    setLiga(null);
+    obtenerInsignias()
+      .then((r) => { if (vivo) setLiga(ligaDe(r.depositos)); })
+      .catch(() => {}); // sin liga la tarjeta se ve igual
+    return () => { vivo = false; };
+  }, [fase, resultado]);
 
   const bloqueado = useRef(false); // evita procesar varias veces el mismo QR mientras la cámara sigue leyendo
   const idEscaneo = useRef(null);
@@ -173,9 +187,14 @@ export default function EscanearScreen({ darkMode, saldo, onDeposito }) {
       return (
         <ScrollView contentContainerStyle={{ padding: 24, alignItems: 'center' }} style={{ backgroundColor: t.fondoApp }}>
           <CheckCircle2 size={64} color="#10b981" style={{ marginTop: 16 }} />
-          <Text style={{ fontSize: 24, fontWeight: '800', color: t.texto, marginTop: 12 }}>
-            {d.duplicado ? 'Ya estaba registrado' : `+${d.ecopoints_otorgados} ecopoints`}
-          </Text>
+          {d.duplicado ? (
+            <Text style={{ fontSize: 22, fontWeight: '800', color: t.texto, marginTop: 12 }}>Ya estaba registrado</Text>
+          ) : (
+            <View style={[e.premio, { backgroundColor: t.superficie, borderColor: '#10b981' }]}>
+              <Text style={{ fontSize: 44, fontWeight: '900', color: '#10b981' }}>+{d.ecopoints_otorgados}</Text>
+              <Text style={{ fontSize: 15, fontWeight: '700', color: t.texto, letterSpacing: 0.5 }}>EcoPuntos</Text>
+            </View>
+          )}
           <Text style={{ fontSize: 13, color: t.textoSuave, marginTop: 4 }}>
             {botellas(d.cantidad)} · {d.cantidad_premiada} con puntos
           </Text>
@@ -183,8 +202,23 @@ export default function EscanearScreen({ darkMode, saldo, onDeposito }) {
           <View style={[e.panel, { backgroundColor: t.superficie, borderColor: t.borde }]}>
             <View style={e.filaEntre}>
               <Text style={{ fontSize: 13, color: t.textoCampo }}>Tu saldo</Text>
-              <Text style={{ fontSize: 14, fontWeight: '700', color: '#10b981' }}>{d.saldo_ecopoints} ecopoints</Text>
+              <Text style={{ fontSize: 14, fontWeight: '700', color: '#10b981' }}>{d.saldo_ecopoints} EcoPuntos</Text>
             </View>
+                        {liga && (
+              <View style={{ marginTop: 12 }}>
+                <View style={e.filaEntre}>
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: liga.actual.color }}>Liga {liga.actual.nombre}</Text>
+                  <Text style={{ fontSize: 12, color: t.textoSuave }}>
+                    {liga.siguiente
+                      ? `${liga.faltan} ${liga.faltan === 1 ? 'depósito' : 'depósitos'} para ${liga.siguiente.nombre}`
+                      : 'Liga máxima'}
+                  </Text>
+                </View>
+                <View style={[e.barra, { backgroundColor: t.borde }]}>
+                  <View style={{ height: '100%', width: `${Math.round(liga.avance * 100)}%`, backgroundColor: liga.actual.color }} />
+                </View>
+              </View>
+            )}
             {d.restantes_hoy != null && (
               <View style={[e.filaEntre, { marginTop: 8 }]}>
                 <Text style={{ fontSize: 13, color: t.textoCampo }}>Botellas con puntos que te quedan hoy</Text>
@@ -275,7 +309,7 @@ export default function EscanearScreen({ darkMode, saldo, onDeposito }) {
 
           {puntos != null && (
             <Text style={{ fontSize: 16, fontWeight: '800', color: sinCupo ? t.textoSuave : '#10b981', marginTop: 16 }}>
-              {sinCupo ? 'Sin puntos hoy' : `+${puntos} ecopoints`}
+              {sinCupo ? 'Sin puntos hoy' : `+${puntos} EcoPuntos`}
             </Text>
           )}
         </View>
@@ -336,7 +370,7 @@ export default function EscanearScreen({ darkMode, saldo, onDeposito }) {
             <View style={[e.tile, { backgroundColor: t.superficie, borderColor: t.borde }]}>
               <Text style={{ fontSize: 11, color: t.textoSuave }}>Tu saldo</Text>
               <Text style={{ fontSize: 24, fontWeight: '800', color: '#10b981', marginTop: 2 }}>{saldo}</Text>
-              <Text style={{ fontSize: 11, color: t.textoSuave }}>ecopoints</Text>
+              <Text style={{ fontSize: 11, color: t.textoSuave }}>EcoPuntos</Text>
             </View>
           )}
           {resumen && (
@@ -366,7 +400,7 @@ export default function EscanearScreen({ darkMode, saldo, onDeposito }) {
           </View>
           <Text style={{ fontSize: 12, color: t.textoSuave, marginTop: 8 }}>
             {resumen.restantes_hoy > 0
-              ? `Te quedan ${botellas(resumen.restantes_hoy)} con puntos · ${resumen.ecopoints_por_botella} ecopoints cada una`
+              ? `Te quedan ${botellas(resumen.restantes_hoy)} con puntos · ${resumen.ecopoints_por_botella} EcoPuntos cada una`
               : 'Alcanzaste el límite de hoy. Mañana podrás volver a sumar puntos.'}
           </Text>
         </View>
@@ -423,6 +457,7 @@ const e = StyleSheet.create({
   tile: { flex: 1, borderWidth: 1, borderRadius: 16, padding: 14, alignItems: 'center' },
   cerrarCamara: { position: 'absolute', top: 16, right: 16, backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 999, padding: 8 },
   panel: { borderWidth: 1, borderRadius: 16, padding: 20, marginTop: 12, alignSelf: 'stretch' },
+  premio: { alignItems: 'center', borderWidth: 2, borderRadius: 20, paddingVertical: 14, paddingHorizontal: 36, marginTop: 14 },
   filaEntre: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   barra: { height: 8, borderRadius: 999, overflow: 'hidden', marginTop: 8 },
   nota: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12, padding: 10, marginTop: 12, alignSelf: 'stretch' },

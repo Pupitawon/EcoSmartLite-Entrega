@@ -63,6 +63,20 @@ export function hace(iso, ahora = Date.now()) {
   return `hace ${Math.floor(s / 86400)} d`;
 }
 
+
+/** Tiempo transcurrido desde una fecha, con la unidad que corresponda: "45 s", "12 min", "3 h 20 min", "2 d 4 h". */
+export function duracionDesde(iso, ahora = Date.now()) {
+  if (!iso) return null;
+  const s = Math.max(0, Math.floor((ahora - new Date(iso).getTime()) / 1000));
+  if (s < 60) return `${s} s`;
+  const min = Math.floor(s / 60);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return min % 60 ? `${h} h ${min % 60} min` : `${h} h`;
+  const d = Math.floor(h / 24);
+  return h % 24 ? `${d} d ${h % 24} h` : `${d} d`;
+}
+
 /** Reglas para clasificar un contenedor según el umbral y las horas configuradas en el backend. */
 export function criterios(config, ahora) {
   const umbral = config.umbral_alerta;

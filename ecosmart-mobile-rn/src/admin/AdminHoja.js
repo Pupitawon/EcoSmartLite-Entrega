@@ -19,6 +19,7 @@ import {
   TECNICOS,
   TIPOS_OT,
   TIPO_REPORTE,
+  duracionDesde,
   hace,
   material,
   sugerenciaOrden,
@@ -96,7 +97,7 @@ function Detalle({ c }) {
         <Dato etiqueta="Reporte" valor={cr.sinReporte(c) ? 'Sin reporte' : 'Al día'} color={cr.sinReporte(c) ? COLOR.ambar : undefined} t={t} />
         <Dato
           etiqueta="Conexión del sensor"
-          valor={conexion ? `${conexion.txt}${c.minutos_sin_lectura != null ? ` · ${c.minutos_sin_lectura} min` : ''}` : '—'}
+          valor={conexion ? `${conexion.txt}${c.fecha_ultima_lectura ? ` · ${duracionDesde(c.fecha_ultima_lectura, ahora)}` : ''}` : '—'}
           color={conexion?.color}
           t={t}
         />

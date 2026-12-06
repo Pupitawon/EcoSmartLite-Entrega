@@ -28,6 +28,22 @@ constexpr uint8_t  MUESTRAS           = 5;       // mediciones por ciclo (se usa
 constexpr uint32_t PAUSA_MUESTRAS_MS  = 100;
 constexpr uint32_t ARRANQUE_SENSOR_MS = 300;
 
+// ---------- Modo demo ----------
+// true: mide cada 2 s y lo muestra en el monitor serie (sin dormir), y envia al backend
+//       cuando el % cambia o cada 30 s. Para presentaciones.
+// false: ciclo normal del piloto (medir -> enviar -> dormir INTERVALO_MIN), ahorra bateria.
+constexpr bool     MODO_DEMO            = true;
+constexpr uint32_t DEMO_MEDIR_MS        = 2000;   // cada cuanto mide
+constexpr uint32_t DEMO_ENVIO_MAX_MS    = 30000;  // envia al menos cada 30 s aunque no cambie
+constexpr uint32_t DEMO_ENVIO_MIN_MS    = 5000;   // y nunca mas seguido que cada 5 s
+constexpr int      DEMO_CAMBIO_MIN_PCT  = 2;      // cambio de % que justifica enviar antes
+// Filtro: el haz del AJ-SR04M es ancho y a veces rebota en una pared o botella en vez del fondo.
+// Se usa la mediana de las ultimas DEMO_VENTANA mediciones (ignora saltos sueltos) y solo se
+// envia un cambio cuando esa mediana se mantiene (+-DEMO_TOLERANCIA_PCT) DEMO_ESTABLE veces seguidas.
+constexpr uint8_t  DEMO_VENTANA         = 9;      // ~22 s de mediciones
+constexpr uint8_t  DEMO_ESTABLE         = 4;
+constexpr int      DEMO_TOLERANCIA_PCT  = 2;
+
 // ---------- Ciclo y red ----------
 constexpr uint64_t INTERVALO_MIN   = 1;      // piloto: 10 (RNF-02: cada 5 a 10 min)
 constexpr uint32_t WIFI_TIMEOUT_MS = 15000;
@@ -103,9 +119,16 @@ void setup() {
   pinMode(PIN_TRIG, OUTPUT);
   digitalWrite(PIN_TRIG, LOW);
   pinMode(PIN_ECHO, INPUT);
+  delay(ARRANQUE_SENSOR_MS);
+
+  if (MODO_DEMO) {
+    Serial.println("MODO DEMO: mide cada 2 s; envia si cambia el % o cada 30 s.");
+    if (conectarWifi()) Serial.printf("Wi-Fi OK, RSSI %d dBm\n", WiFi.RSSI());
+    else Serial.println("Sin Wi-Fi por ahora: se sigue midiendo y se reintenta al enviar.");
+    return;  // sigue en loop()
+  }
 
   // 1) Medir
-  delay(ARRANQUE_SENSOR_MS);
   const float distancia = medirMedianaCm();
   if (distancia < 0) {
     Serial.println("Sin medicion valida (revise cables o distancia fuera de rango). No se envia.");
@@ -126,4 +149,48 @@ void setup() {
   dormir();
 }
 
-void loop() {}  // no se llega aqui: el ESP32 duerme al final de setup()
+// Solo en MODO_DEMO (en modo normal el ESP32 duerme al final de setup()).
+void loop() {
+  static uint32_t ultimoEnvio = 0;
+  static int ultimoPctEnviado = -1;
+  static float ventana[DEMO_VENTANA];
+  static uint8_t llenas = 0, pos = 0;
+  static int previo = -1;   // ultimo % filtrado
+  static uint8_t seguidas = 0;  // cuantas veces seguidas el filtrado se mantuvo
+
+  const float medida = medirMedianaCm();
+  if (medida < 0) {
+    Serial.println("Sin medicion valida (revise cables o distancia fuera de rango).");
+    delay(DEMO_MEDIR_MS);
+    return;
+  }
+
+  // Mediana de las ultimas mediciones: un rebote suelto en una pared no la mueve.
+  ventana[pos] = medida;
+  pos = (pos + 1) % DEMO_VENTANA;
+  if (llenas < DEMO_VENTANA) llenas++;
+  float orden[DEMO_VENTANA];
+  std::copy(ventana, ventana + llenas, orden);
+  std::sort(orden, orden + llenas);
+  const float distancia = orden[llenas / 2];
+  const int porcentaje = calcularPorcentaje(distancia);
+
+  seguidas = (previo >= 0 && abs(porcentaje - previo) <= DEMO_TOLERANCIA_PCT) ? seguidas + 1 : 1;
+  previo = porcentaje;
+  const bool estable = seguidas >= DEMO_ESTABLE;
+  Serial.printf("Medida %.1f cm | filtrada %.1f cm -> %d %%%s\n", medida, distancia, porcentaje,
+                estable ? "" : " (estabilizando)");
+
+  const uint32_t desde = millis() - ultimoEnvio;
+  const bool cambio = ultimoPctEnviado < 0 || abs(porcentaje - ultimoPctEnviado) >= DEMO_CAMBIO_MIN_PCT;
+  // Cada 30 s se envia igual para que la app lo vea conectado: el valor estable, o si aun no
+  // se estabiliza, el ultimo enviado (asi un rebote nunca llega a la base).
+  const bool latido = desde >= DEMO_ENVIO_MAX_MS && (estable || ultimoPctEnviado >= 0);
+  if ((estable && cambio && desde >= DEMO_ENVIO_MIN_MS) || latido) {
+    const int aEnviar = estable ? porcentaje : ultimoPctEnviado;
+    if (WiFi.status() != WL_CONNECTED) conectarWifi();
+    if (WiFi.status() == WL_CONNECTED && enviarLectura(aEnviar)) ultimoPctEnviado = aEnviar;
+    ultimoEnvio = millis();  // aunque falle, no reintenta en cada medicion
+  }
+  delay(DEMO_MEDIR_MS);
+}
